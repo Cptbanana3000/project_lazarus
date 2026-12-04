@@ -1,4 +1,10 @@
-import { SPAWN_BOUNDS, type LaneIndex } from '../data/constants';
+import {
+  PLASMA_BUFF,
+  SPAWN_BOUNDS,
+  UNIT_TIER_MULTIPLIERS,
+  type LaneIndex,
+  type UnitTier,
+} from '../data/constants';
 import type { EnemyConfig } from '../data/enemies';
 import type { PlayerUnitConfig } from '../data/units';
 import type { UnitVisual } from '../rendering/SpriteFactory';
@@ -8,6 +14,7 @@ export interface CombatantStats {
   readonly id: string;
   readonly name: string;
   readonly maxHp: number;
+  readonly maxShield: number;
   readonly damage: number;
   readonly attackRange: number;
   readonly attackCooldownMs: number;
@@ -23,12 +30,21 @@ export interface CombatantStats {
   readonly projectileColor: number;
 }
 
-export function fromPlayerUnitConfig(cfg: PlayerUnitConfig): CombatantStats {
+export function fromPlayerUnitConfig(
+  cfg: PlayerUnitConfig,
+  tier: UnitTier = 'standard',
+  supercharged = false,
+  damageMultiplier = 1
+): CombatantStats {
+  const mult = UNIT_TIER_MULTIPLIERS[tier];
+  const maxHp = Math.round(cfg.maxHp * mult.hp);
+  const plasmaMult = supercharged ? PLASMA_BUFF.DAMAGE_MULT : 1;
   return {
     id: cfg.id,
     name: cfg.name,
-    maxHp: cfg.maxHp,
-    damage: cfg.damage,
+    maxHp,
+    maxShield: supercharged ? Math.round(maxHp * PLASMA_BUFF.SHIELD_HP_RATIO) : 0,
+    damage: Math.round(cfg.damage * mult.damage * damageMultiplier * plasmaMult),
     attackRange: cfg.attackRange,
     attackCooldownMs: cfg.attackCooldownMs,
     moveSpeed: cfg.moveSpeed,
@@ -49,6 +65,7 @@ export function fromEnemyConfig(cfg: EnemyConfig): CombatantStats {
     id: cfg.id,
     name: cfg.name,
     maxHp: cfg.maxHp,
+    maxShield: 0,
     damage: cfg.damage,
     attackRange: cfg.attackRange,
     attackCooldownMs: cfg.attackCooldownMs,
@@ -73,6 +90,7 @@ export class CombatantEntity {
   public x: number;
   public readonly y: number;
   public hp: number;
+  public shield: number;
   public cooldownRemainingMs = 0;
   private readonly visual: UnitVisual;
 
@@ -92,6 +110,7 @@ export class CombatantEntity {
     this.y = y;
     this.stats = stats;
     this.hp = stats.maxHp;
+    this.shield = stats.maxShield;
     this.visual = visual;
     this.syncVisual();
   }
@@ -104,10 +123,14 @@ export class CombatantEntity {
     if (this.hp <= 0 || amount <= 0) {
       return 0;
     }
-    const applied = Math.min(this.hp, amount);
-    this.hp = Math.max(0, this.hp - applied);
+    const absorbed = Math.min(this.shield, amount);
+    this.shield = Math.max(0, this.shield - absorbed);
+
+    const remaining = amount - absorbed;
+    const hpLost = Math.min(this.hp, remaining);
+    this.hp = Math.max(0, this.hp - hpLost);
     this.syncVisual();
-    return applied;
+    return absorbed + hpLost;
   }
 
   public applyKnockback(deltaX: number): void {
@@ -123,8 +146,17 @@ export class CombatantEntity {
 
   public syncVisual(): void {
     this.visual.container.setPosition(this.x, this.y);
-    const ratio = Math.max(0, Math.min(1, this.hp / this.stats.maxHp));
-    this.visual.hpFill.width = this.visual.hpBarWidth * ratio;
+    const hpRatio = Math.max(0, Math.min(1, this.hp / this.stats.maxHp));
+    this.visual.hpFill.width = this.visual.hpBarWidth * hpRatio;
+
+    if (this.visual.shieldFill && this.stats.maxShield > 0) {
+      const shieldRatio = Math.max(0, Math.min(1, this.shield / this.stats.maxShield));
+      this.visual.shieldFill.width = this.visual.hpBarWidth * shieldRatio;
+      this.visual.shieldFill.setVisible(this.shield > 0);
+    }
+    if (this.visual.shieldRing) {
+      this.visual.shieldRing.setVisible(this.shield > 0);
+    }
   }
 
   public destroy(): void {

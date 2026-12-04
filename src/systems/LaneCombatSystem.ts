@@ -30,6 +30,7 @@ export interface CombatCallbacks {
     color: number
   ): void;
   onDamageDealt(x: number, y: number, amount: number, targetIsEnemy: boolean): void;
+  onEnemyKilled?: () => void;
   onMatchEnded(winner: Faction): void;
 }
 
@@ -185,7 +186,7 @@ export class LaneCombatSystem {
     }
   }
 
-  private pruneDead(): void {
+  public pruneDead(): void {
     this.pruneList(this.playerUnits);
     this.pruneList(this.enemies);
   }
@@ -194,6 +195,9 @@ export class LaneCombatSystem {
     for (let i = list.length - 1; i >= 0; i--) {
       const entity = list[i];
       if (entity && !entity.isAlive()) {
+        if (entity.faction === 'enemy') {
+          this.callbacks.onEnemyKilled?.();
+        }
         entity.destroy();
         list.splice(i, 1);
       }

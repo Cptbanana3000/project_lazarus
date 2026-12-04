@@ -13,84 +13,112 @@ export interface DebugPanelCallbacks {
   onSpawnPlayerUnit(unitId: PlayerUnitId, lane: LaneIndex): void;
   onSpawnEnemy(enemyId: EnemyId, lane: LaneIndex): void;
   onCycleSpeed(): SpeedMultiplier;
+  onAddEnergy(): void;
+  onAddOrbital(): void;
+  onTriggerDraft(): void;
+  onToggleWavePause(): boolean;
+  onForce3xMech(): void;
   onRestart(): void;
 }
 
 export class DebugPanel {
   public readonly container: Phaser.GameObjects.Container;
   private readonly speedBtnLabel: Phaser.GameObjects.Text;
+  private readonly pauseBtnLabel: Phaser.GameObjects.Text;
+  private readonly forceMechLabel: Phaser.GameObjects.Text;
   private visible = false;
 
   constructor(scene: Phaser.Scene, callbacks: DebugPanelCallbacks) {
     const panelWidth = 318;
     const panelX = CANVAS_WIDTH - panelWidth - 8;
     const panelY = 74;
-    const panelHeight = 368;
+    const panelHeight = 390;
 
-    this.container = scene.add.container(panelX, panelY);
-    this.container.setDepth(50);
-    this.container.setVisible(false);
+    this.container = scene.add.container(panelX, panelY).setDepth(50).setVisible(false);
 
-    const bg = scene.add.rectangle(0, 0, panelWidth, panelHeight, COLORS.SURFACE_SLATE, 0.96);
-    bg.setOrigin(0, 0);
-    bg.setStrokeStyle(1.5, COLORS.BORDER_ACTIVE);
+    const bg = scene.add
+      .rectangle(0, 0, panelWidth, panelHeight, COLORS.SURFACE_SLATE, 0.96)
+      .setOrigin(0, 0)
+      .setStrokeStyle(1.5, COLORS.BORDER_ACTIVE);
     this.container.add(bg);
 
-    const title = scene.add.text(10, 10, 'DEBUG CONSOLE', {
-      fontSize: '12px',
-      fontStyle: 'bold',
-      fontFamily: 'monospace',
-      color: COLORS.TEXT_PRIMARY,
-    });
-    this.container.add(title);
+    this.container.add(
+      scene.add.text(10, 10, 'DEBUG CONSOLE', {
+        fontSize: '12px',
+        fontStyle: 'bold',
+        fontFamily: 'monospace',
+        color: COLORS.TEXT_PRIMARY,
+      })
+    );
 
-    // Speed toggle button
     const speedBtn = this.makeButton(scene, 148, 8, 76, 22, 'SPD: 1x', COLORS.ACCENT_AMBER, () => {
-      const next = callbacks.onCycleSpeed();
-      this.setSpeedLabel(next);
+      this.setSpeedLabel(callbacks.onCycleSpeed());
     });
     this.speedBtnLabel = speedBtn.label;
     this.container.add(speedBtn.group);
 
-    // Instant Restart button
     const restartBtn = this.makeButton(scene, 232, 8, 76, 22, 'RESTART', COLORS.ACCENT_CRIMSON, () => {
+      this.setForceMechArmed(false);
       callbacks.onRestart();
     });
     this.container.add(restartBtn.group);
 
-    // Player units section
-    let cursorY = 44;
-    const playerHeader = scene.add.text(10, cursorY, 'PLAYER UNITS', {
-      fontSize: '10px',
-      fontStyle: 'bold',
-      fontFamily: 'monospace',
-      color: COLORS.TEXT_MUTED,
+    const energyBtn = this.makeButton(scene, 10, 36, 92, 22, '+5 ENERGY', COLORS.ENERGY_FILL, () => {
+      callbacks.onAddEnergy();
     });
-    this.container.add(playerHeader);
-    cursorY += 18;
+    const pauseBtn = this.makeButton(scene, 108, 36, 100, 22, 'PAUSE WAVES', COLORS.BORDER_ACTIVE, () => {
+      this.setWavePausedLabel(callbacks.onToggleWavePause());
+    });
+    const forceBtn = this.makeButton(scene, 214, 36, 94, 22, 'FORCE 3x MECH', COLORS.ACCENT_GOLD, () => {
+      callbacks.onForce3xMech();
+      this.setForceMechArmed(true);
+    });
+    this.pauseBtnLabel = pauseBtn.label;
+    this.forceMechLabel = forceBtn.label;
+    this.container.add([energyBtn.group, pauseBtn.group, forceBtn.group]);
+
+    const orbitalBtn = this.makeButton(scene, 10, 62, 146, 22, '+50% ORBITAL', COLORS.ACCENT_CRIMSON, () => {
+      callbacks.onAddOrbital();
+    });
+    const draftBtn = this.makeButton(scene, 162, 62, 146, 22, 'TRIGGER DRAFT', COLORS.SHIELD_CYAN, () => {
+      callbacks.onTriggerDraft();
+    });
+    this.container.add([orbitalBtn.group, draftBtn.group]);
+
+    let cursorY = 92;
+    this.container.add(
+      scene.add.text(10, cursorY, 'PLAYER UNITS', {
+        fontSize: '10px',
+        fontStyle: 'bold',
+        fontFamily: 'monospace',
+        color: COLORS.TEXT_MUTED,
+      })
+    );
+    cursorY += 15;
 
     for (const unit of PLAYER_UNIT_LIST) {
       this.addSpawnRow(scene, cursorY, unit.name, unit.strokeColor, (lane) => {
         callbacks.onSpawnPlayerUnit(unit.id, lane);
       });
-      cursorY += 36;
+      cursorY += 31;
     }
 
-    cursorY += 6;
-    const enemyHeader = scene.add.text(10, cursorY, 'DEMONS', {
-      fontSize: '10px',
-      fontStyle: 'bold',
-      fontFamily: 'monospace',
-      color: COLORS.DAMAGE_TEXT_ENEMY,
-    });
-    this.container.add(enemyHeader);
-    cursorY += 18;
+    cursorY += 5;
+    this.container.add(
+      scene.add.text(10, cursorY, 'DEMONS', {
+        fontSize: '10px',
+        fontStyle: 'bold',
+        fontFamily: 'monospace',
+        color: COLORS.DAMAGE_TEXT_ENEMY,
+      })
+    );
+    cursorY += 15;
 
     for (const enemy of ENEMY_LIST) {
       this.addSpawnRow(scene, cursorY, enemy.name, enemy.strokeColor, (lane) => {
         callbacks.onSpawnEnemy(enemy.id, lane);
       });
-      cursorY += 36;
+      cursorY += 31;
     }
   }
 
@@ -104,6 +132,16 @@ export class DebugPanel {
     this.speedBtnLabel.setText(`SPD: ${speed}x`);
   }
 
+  public setWavePausedLabel(paused: boolean): void {
+    this.pauseBtnLabel.setText(paused ? 'WAVES: PAUSED' : 'PAUSE WAVES');
+    this.pauseBtnLabel.setColor(paused ? COLORS.ACCENT_AMBER_HEX : COLORS.TEXT_PRIMARY);
+  }
+
+  public setForceMechArmed(armed: boolean): void {
+    this.forceMechLabel.setText(armed ? '3x MECH ARMED' : 'FORCE 3x MECH');
+    this.forceMechLabel.setColor(armed ? COLORS.DAMAGE_TEXT_PLAYER : COLORS.TEXT_PRIMARY);
+  }
+
   private addSpawnRow(
     scene: Phaser.Scene,
     y: number,
@@ -111,16 +149,16 @@ export class DebugPanel {
     accentColor: number,
     onSpawn: (lane: LaneIndex) => void
   ): void {
-    const label = scene.add.text(12, y + 7, name, {
-      fontSize: '11px',
-      fontFamily: 'monospace',
-      color: COLORS.TEXT_PRIMARY,
-    });
-    this.container.add(label);
+    this.container.add(
+      scene.add.text(12, y + 6, name, {
+        fontSize: '11px',
+        fontFamily: 'monospace',
+        color: COLORS.TEXT_PRIMARY,
+      })
+    );
 
     LANE_INDICES.forEach((lane, idx) => {
-      const btnX = 148 + idx * 54;
-      const btn = this.makeButton(scene, btnX, y, 48, 26, `L${lane}`, accentColor, () => {
+      const btn = this.makeButton(scene, 148 + idx * 54, y, 48, 25, `L${lane}`, accentColor, () => {
         onSpawn(lane);
       });
       this.container.add(btn.group);
@@ -138,13 +176,15 @@ export class DebugPanel {
     onClick: () => void
   ): { group: Phaser.GameObjects.Container; label: Phaser.GameObjects.Text } {
     const group = scene.add.container(x, y);
-    const rect = scene.add.rectangle(0, 0, width, height, COLORS.BG_OBSIDIAN, 1).setOrigin(0, 0);
-    rect.setStrokeStyle(1.2, borderColor);
-    rect.setInteractive({ useHandCursor: true });
+    const rect = scene.add
+      .rectangle(0, 0, width, height, COLORS.BG_OBSIDIAN, 1)
+      .setOrigin(0, 0)
+      .setStrokeStyle(1.2, borderColor)
+      .setInteractive({ useHandCursor: true });
 
     const label = scene.add
       .text(width / 2, height / 2, text, {
-        fontSize: '10px',
+        fontSize: '9px',
         fontStyle: 'bold',
         fontFamily: 'monospace',
         color: COLORS.TEXT_PRIMARY,

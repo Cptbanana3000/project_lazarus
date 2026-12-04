@@ -1,17 +1,23 @@
 import Phaser from 'phaser';
-import { COLORS } from '../data/constants';
+import { COLORS, type UnitTier } from '../data/constants';
 import type { EnemyConfig } from '../data/enemies';
 import type { PlayerUnitConfig } from '../data/units';
 import {
-  drawBaseVisual,
-  drawBattlefieldStage,
-  drawConsolePlaceholder,
-} from './StageShapes';
+  spawnConeFlashFx,
+  spawnDropPodImpactFx,
+  spawnFloatingDamageFx,
+  spawnHitFlashFx,
+  spawnMuzzleFlashFx,
+  spawnOrbitalStrikeBeamFx,
+} from './CombatFx';
+import { drawBaseVisual, drawBattlefieldStage } from './StageShapes';
 
 export interface UnitVisual {
   container: Phaser.GameObjects.Container;
   hpFill: Phaser.GameObjects.Rectangle;
   hpBarWidth: number;
+  shieldFill?: Phaser.GameObjects.Rectangle;
+  shieldRing?: Phaser.GameObjects.Arc;
 }
 
 export interface BaseVisual {
@@ -26,10 +32,6 @@ export class SpriteFactory {
     drawBattlefieldStage(scene);
   }
 
-  public static createConsolePlaceholder(scene: Phaser.Scene): void {
-    drawConsolePlaceholder(scene);
-  }
-
   public static createBase(scene: Phaser.Scene, isPlayer: boolean): BaseVisual {
     return drawBaseVisual(scene, isPlayer);
   }
@@ -38,43 +40,70 @@ export class SpriteFactory {
     scene: Phaser.Scene,
     config: PlayerUnitConfig,
     x: number,
-    y: number
+    y: number,
+    tier: UnitTier = 'standard',
+    supercharged = false
   ): UnitVisual {
     const container = scene.add.container(x, y);
     const g = scene.add.graphics();
     const r = config.radius;
 
+    if (tier === 'veteran') {
+      g.lineStyle(2, COLORS.ACCENT_GOLD, 0.95);
+      g.strokeCircle(0, 0, r + 5);
+    } else if (tier === 'elite') {
+      g.fillStyle(COLORS.ACCENT_CRIMSON, 0.18);
+      g.fillCircle(0, 0, r + 7);
+      g.lineStyle(2.5, COLORS.ACCENT_CRIMSON, 0.95);
+      g.strokeCircle(0, 0, r + 7);
+      g.lineStyle(1.5, COLORS.ACCENT_GOLD, 0.95);
+      g.strokeCircle(0, 0, r + 4);
+    }
+
+    const borderColor =
+      tier === 'veteran'
+        ? COLORS.ACCENT_GOLD
+        : tier === 'elite'
+          ? COLORS.ACCENT_AMBER
+          : config.strokeColor;
+
     g.fillStyle(config.fillColor, 1);
-    g.lineStyle(2, config.strokeColor, 1);
+    g.lineStyle(2, borderColor, 1);
 
     if (config.id === 'marine') {
       g.fillRect(-r, -r, r * 2, r * 2);
       g.strokeRect(-r, -r, r * 2, r * 2);
-      g.fillStyle(config.strokeColor, 1);
+      g.fillStyle(borderColor, 1);
       g.fillRect(r - 2, -3, 10, 5);
     } else if (config.id === 'pyro') {
       g.fillCircle(0, 0, r);
       g.strokeCircle(0, 0, r);
-      g.fillStyle(config.strokeColor, 1);
+      g.fillStyle(borderColor, 1);
       g.fillTriangle(r - 2, -6, r + 9, -9, r + 9, 9);
       g.fillTriangle(r - 2, -6, r - 2, 6, r + 9, 9);
     } else if (config.id === 'siege_mech') {
       g.fillRoundedRect(-r, -r + 2, r * 2, r * 2 - 4, 4);
       g.strokeRoundedRect(-r, -r + 2, r * 2, r * 2 - 4, 4);
-      g.fillStyle(config.strokeColor, 1);
+      g.fillStyle(borderColor, 1);
       g.fillRect(r - 4, -5, 13, 10);
     } else {
       g.fillCircle(0, 0, r);
       g.strokeCircle(0, 0, r);
-      g.lineStyle(2, config.strokeColor, 1);
+      g.lineStyle(2, borderColor, 1);
       g.lineBetween(-r + 3, -r + 3, r - 3, r - 3);
       g.lineBetween(-r + 3, r - 3, r - 3, -r + 3);
-      g.fillStyle(config.strokeColor, 1);
+      g.fillStyle(borderColor, 1);
       g.fillRect(r - 3, -5, 10, 3);
       g.fillRect(r - 3, 2, 10, 3);
     }
 
-    return SpriteFactory.attachUnitChrome(scene, container, g, config.shortLabel, r, true);
+    const tag =
+      tier === 'elite'
+        ? `${config.shortLabel}*`
+        : tier === 'veteran'
+          ? `${config.shortLabel}+`
+          : config.shortLabel;
+    return SpriteFactory.attachUnitChrome(scene, container, g, tag, r, true, tier, supercharged);
   }
 
   public static createEnemy(
@@ -110,7 +139,7 @@ export class SpriteFactory {
       g.fillRect(-r - 5, r - 9, 6, 6);
     }
 
-    return SpriteFactory.attachUnitChrome(scene, container, g, config.shortLabel, r, false);
+    return SpriteFactory.attachUnitChrome(scene, container, g, config.shortLabel, r, false, 'standard', false);
   }
 
   private static attachUnitChrome(
@@ -119,34 +148,44 @@ export class SpriteFactory {
     body: Phaser.GameObjects.Graphics,
     shortLabel: string,
     radius: number,
-    isPlayer: boolean
+    isPlayer: boolean,
+    tier: UnitTier,
+    supercharged: boolean
   ): UnitVisual {
     const hpBarWidth = Math.max(26, radius * 2);
-    const barY = -radius - 9;
+    const barY = -radius - (tier === 'standard' ? 9 : 12);
 
     const hpBg = scene.add.rectangle(0, barY, hpBarWidth, 5, COLORS.HP_BG);
-    hpBg.setStrokeStyle(1, COLORS.BORDER_SUBTLE);
-
+    hpBg.setStrokeStyle(1, tier === 'veteran' ? COLORS.ACCENT_GOLD : COLORS.BORDER_SUBTLE);
     const hpFill = scene.add
-      .rectangle(
-        -hpBarWidth / 2,
-        barY,
-        hpBarWidth,
-        3,
-        isPlayer ? COLORS.HP_PLAYER : COLORS.HP_ENEMY
-      )
+      .rectangle(-hpBarWidth / 2, barY, hpBarWidth, 3, isPlayer ? COLORS.HP_PLAYER : COLORS.HP_ENEMY)
       .setOrigin(0, 0.5);
 
     const label = scene.add
-      .text(0, radius + 9, shortLabel, {
+      .text(0, radius + (tier === 'standard' ? 9 : 12), shortLabel, {
         fontSize: '9px',
         fontFamily: 'monospace',
-        color: COLORS.TEXT_MUTED,
+        color: tier === 'standard' ? COLORS.TEXT_MUTED : COLORS.DAMAGE_TEXT_PLAYER,
       })
       .setOrigin(0.5);
 
-    container.add([body, hpBg, hpFill, label]);
-    return { container, hpFill, hpBarWidth };
+    const items: Phaser.GameObjects.GameObject[] = [body, hpBg, hpFill, label];
+    let shieldFill: Phaser.GameObjects.Rectangle | undefined;
+    let shieldRing: Phaser.GameObjects.Arc | undefined;
+
+    if (supercharged) {
+      shieldRing = scene.add.circle(0, 0, radius + 8).setStrokeStyle(1.5, COLORS.SHIELD_CYAN, 0.9);
+      const shieldY = barY - 6;
+      const shieldBg = scene.add.rectangle(0, shieldY, hpBarWidth, 4, COLORS.HP_BG);
+      shieldFill = scene.add
+        .rectangle(-hpBarWidth / 2, shieldY, hpBarWidth, 2.5, COLORS.SHIELD_CYAN)
+        .setOrigin(0, 0.5);
+      items.unshift(shieldRing);
+      items.push(shieldBg, shieldFill);
+    }
+
+    container.add(items);
+    return { container, hpFill, hpBarWidth, shieldFill, shieldRing };
   }
 
   public static createProjectile(
@@ -159,6 +198,14 @@ export class SpriteFactory {
     return scene.add.circle(x, y, radius, color).setStrokeStyle(1, 0xffffff, 0.6);
   }
 
+  public static spawnMuzzleFlash(scene: Phaser.Scene, x: number, y: number, color: number): void {
+    spawnMuzzleFlashFx(scene, x, y, color);
+  }
+
+  public static spawnHitFlash(scene: Phaser.Scene, x: number, y: number): void {
+    spawnHitFlashFx(scene, x, y);
+  }
+
   public static spawnConeFlash(
     scene: Phaser.Scene,
     x: number,
@@ -167,15 +214,15 @@ export class SpriteFactory {
     halfHeight: number,
     color: number
   ): void {
-    const cone = scene.add.graphics();
-    cone.fillStyle(color, 0.45);
-    cone.fillTriangle(x, y, x + length, y - halfHeight, x + length, y + halfHeight);
-    scene.tweens.add({
-      targets: cone,
-      alpha: 0,
-      duration: 160,
-      onComplete: () => cone.destroy(),
-    });
+    spawnConeFlashFx(scene, x, y, length, halfHeight, color);
+  }
+
+  public static spawnDropPodImpact(scene: Phaser.Scene, x: number, y: number, radius: number): void {
+    spawnDropPodImpactFx(scene, x, y, radius);
+  }
+
+  public static spawnOrbitalStrikeBeam(scene: Phaser.Scene): void {
+    spawnOrbitalStrikeBeamFx(scene);
   }
 
   public static spawnFloatingDamage(
@@ -185,22 +232,6 @@ export class SpriteFactory {
     amount: number,
     targetIsEnemy: boolean
   ): void {
-    const text = scene.add
-      .text(x, y - 14, `-${Math.round(amount)}`, {
-        fontSize: '12px',
-        fontStyle: 'bold',
-        fontFamily: 'monospace',
-        color: targetIsEnemy ? COLORS.DAMAGE_TEXT_PLAYER : COLORS.DAMAGE_TEXT_ENEMY,
-      })
-      .setOrigin(0.5);
-
-    scene.tweens.add({
-      targets: text,
-      y: y - 36,
-      alpha: 0,
-      duration: 520,
-      ease: 'Cubic.easeOut',
-      onComplete: () => text.destroy(),
-    });
+    spawnFloatingDamageFx(scene, x, y, amount, targetIsEnemy);
   }
 }

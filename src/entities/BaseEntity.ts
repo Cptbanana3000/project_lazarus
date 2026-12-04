@@ -6,7 +6,7 @@ export class BaseEntity {
   public readonly faction: Faction;
   public readonly x: number;
   public readonly hitRadius: number;
-  public readonly maxHp: number;
+  public maxHp: number;
   public hp: number;
   private readonly visual: BaseVisual;
 
@@ -34,6 +34,15 @@ export class BaseEntity {
     this.hp = Math.max(0, this.hp - applied);
     this.syncVisual();
     return applied;
+  }
+
+  public reinforce(amount: number): void {
+    if (amount <= 0 || this.hp <= 0) {
+      return;
+    }
+    this.maxHp += amount;
+    this.hp = Math.min(this.maxHp, this.hp + amount);
+    this.syncVisual();
   }
 
   public isDestroyed(): boolean {
